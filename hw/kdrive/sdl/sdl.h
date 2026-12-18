@@ -15,6 +15,10 @@
 /** Per screen data, kept in KdScreenInfo::driver. */
 typedef struct _SdlScrPriv {
     DamagePtr pDamage;          /**< collects what the clients have drawn */
+    Bool overlay;               /**< the screen has a second layer */
+    DamagePtr pDamageOverlay;   /**< the same for the second layer */
+    RegionRec overlayShown;     /**< where the picture shows that layer */
+    RegionRec pending;          /**< two layers: not in the window yet */
     ScreenBlockHandlerProcPtr BlockHandler;
     CARD32 lastPresent;         /**< time of the last present, in ms */
     Bool presented;             /**< FALSE until the first present */
@@ -45,6 +49,7 @@ Bool sdlFinishInitScreen(ScreenPtr pScreen);
 Bool sdlCreateResources(ScreenPtr pScreen);
 void sdlScreenFini(KdScreenInfo *screen);
 void sdlCloseScreen(ScreenPtr pScreen);
+Bool sdlDpms(ScreenPtr pScreen, int mode);
 void sdlGetColors(ScreenPtr pScreen, int n, xColorItem *pdefs);
 void sdlPutColors(ScreenPtr pScreen, int n, xColorItem *pdefs);
 
@@ -88,6 +93,9 @@ Bool sdlMcpInit(ScreenPtr pScreen);
 void sdlMcpBlockHandler(void *timeout);
 void sdlMcpCloseScreen(void);
 void sdlMcpScreenResized(void);
+/** A part of the picture changed, and not from drawing in the first
+ *  layer of the screen. */
+void sdlMcpScreenChanged(RegionPtr region);
 void sdlMcpFini(void);
 
 Bool sdlCursorInit(ScreenPtr pScreen);

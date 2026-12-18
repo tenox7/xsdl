@@ -1246,6 +1246,12 @@ sdlMcpScreenResized(void)
 }
 
 void
+sdlMcpScreenChanged(RegionPtr region)
+{
+    mcpScreenChanged(region);
+}
+
+void
 sdlMcpFini(void)
 {
     mcpSrvFini();

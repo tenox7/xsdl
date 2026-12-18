@@ -30,6 +30,8 @@ but the host does not have to be an X display.
 is a full X server with its own framebuffer. It has a real 8 bit mode:
 with a screen depth of 8, the default visual is PseudoColor and the
 programs can change the colormap.
+Such a screen also has a second layer with 24 bit colour, see
+.BR OVERLAY .
 .PP
 The usual use is a login on a remote computer through XDMCP, or a display
 for the X programs of other computers:
@@ -128,6 +130,10 @@ arguments.
 No OpenGL (GLX) for the programs. See
 .BR OPENGL .
 .TP 8
+.B \-nooverlay
+A screen with 256 colours has no second layer with 24 bit colour. See
+.BR OVERLAY .
+.TP 8
 .B \-byteswappedclients
 Refuse programs that have the other byte order (for example programs on a
 big-endian computer when
@@ -197,15 +203,45 @@ When a program connects,
 looks for an X font server on the computer of that program (TCP port
 7100). If there is one, it is added to the font path. Thus the programs
 find the fonts of their own computer.
+.SH OVERLAY
+A screen with 256 colours (depth 8) has two layers, as the graphics
+workstations had. The first layer has 256 colours with a palette: the
+root window and the default visual use it. The second layer has 24 bit
+colour: a program can make a window with a TrueColor visual of depth 24.
+Each window is in the layer of its depth, and the screen shows the two
+layers together. The palette does not change the colours of the second
+layer. OpenGL programs use the second layer.
+.PP
+A program that reads the pixels of a window (for example
+.BR xwd )
+gets the layer of that window only.
+With
+.B \-swcursor
+the pointer does not show on the windows of the second layer.
+The option
+.B \-nooverlay
+gives a screen with one layer.
 .SH OPENGL
-When the screen has 24 bit colour,
+When the screen has 24 bit colour, or 256 colours and the second layer
+(see
+.BR OVERLAY ),
 .B Xsdl
 has the GLX extension. Programs that use indirect rendering (for example
 with LIBGL_ALWAYS_INDIRECT=1) are drawn by the graphics hardware of the
 host computer, through an OpenGL context of SDL. The protocol limits these
 programs to OpenGL 1.4.
 Other programs draw on their own computer and send pictures.
-There is no GLX on Windows and no GLX on screens with other depths.
+There is no GLX on Windows, no GLX with
+.B \-headless
+and no GLX on screens with other depths.
+.SH EXTENSIONS
+.B Xsdl
+has these extensions of the X protocol: BIG-REQUESTS, Composite (not with
+256 colours), DAMAGE, DOUBLE-BUFFER, DPMS, Generic Event Extension, GLX,
+MIT-SCREEN-SAVER, MIT-SHM, Present, RANDR, RECORD, RENDER, SECURITY, SHAPE,
+SYNC, X-Resource, XC-MISC, XFIXES, XINERAMA, XInputExtension, XKEYBOARD,
+XTEST and XVideo (without adaptors).
+There is no monitor to switch off: DPMS makes the window black.
 .SH ENVIRONMENT
 .TP 8
 .B XSDL_RUNTIME_DIR

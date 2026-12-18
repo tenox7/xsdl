@@ -14,6 +14,7 @@ cannot run here (meson shows this as "skipped").
 import base64
 import json
 import os
+import re
 import select
 import socket
 import struct
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 TIMEOUT = 30
 
@@ -330,6 +332,77 @@ def test_depth24(xsdl):
         x.close()
 
 
+def deep_window(x, rect, background, border_pixel):
+    """A mapped window with 24 bit colour and a border of 4 pixels, on a
+    screen of any depth. rect: x, y, width, height."""
+    visual = [v for v, kind in sorted(x.visuals.items())
+              if kind == (24, TRUE_COLOR)][0]
+    colormap = x.new_id()
+    x.send(78, 0, x.pack('III', colormap, x.root, visual))
+    wid = x.new_id()
+    # background pixel, border pixel, override-redirect, colormap
+    x.send(1, 24, x.pack('IIhhHHHHIIIIII', wid, x.root, *rect, 4, 1, visual,
+                         0x2 | 0x8 | 0x200 | 0x2000, background,
+                         border_pixel, 1, colormap))
+    x.send(8, 0, x.pack('I', wid))
+    return wid, colormap
+
+
+def test_overlay(xsdl):
+    """A screen with 256 colours has a second layer with 24 bit colour."""
+    with Server(xsdl, '-geometry', '320x240x8', '-nooverlay') as server:
+        x = X(server.display)
+        check((24, TRUE_COLOR) not in x.visuals.values(),
+              '-nooverlay: there is a visual with 24 bit colour')
+        x.close()
+    with Server(xsdl, '-geometry', '320x240x8') as server:
+        x = X(server.display)
+        check(x.visuals[x.root_visual] == (8, PSEUDO_COLOR),
+              'the default visual is not PseudoColor')
+        check((24, TRUE_COLOR) in x.visuals.values(),
+              'no visual with 24 bit colour')
+
+        def pixel(drawable, px, py):
+            return struct.unpack_from('<I', x.image(drawable, px, py, 1,
+                                                    1))[0] & 0xffffff
+
+        x.fill(x.root, 7, 0, 0, 320, 240)
+        wid, colormap = deep_window(x, (100, 60, 80, 50), 0x102030, 0xff8000)
+        check(pixel(wid, 0, 0) == 0x102030, 'background %06x' %
+              pixel(wid, 0, 0))
+        x.fill(wid, 0x123456, 10, 10, 20, 20)
+        check(pixel(wid, 15, 15) == 0x123456, 'pixel %06x' %
+              pixel(wid, 15, 15))
+        # the first layer has pixel numbers as before
+        check(x.image(x.root, 5, 5, 1, 1)[:1] == b'\x07', 'root pixel')
+
+        # a colormap of the second layer does not take the palette away
+        # from the default colormap (InstallColormap,
+        # ListInstalledColormaps)
+        x.send(81, 0, x.pack('I', colormap))
+        data = x.reply(x.send(83, 0, x.pack('I', x.root)))
+        count = x.unpack('H', data, 8)[0]
+        check(x.unpack('%dI' % count, data, 32) == (x.colormap,),
+              'the default colormap is not the installed one')
+
+        # the pixels go with the window, and the screen can change its size
+        x.send(12, 0, x.pack('IHxxii', wid, 3, 200, 150))
+        check(pixel(wid, 15, 15) == 0x123456, 'pixel after the move')
+        randr = x.extension('RANDR')
+        check(randr, 'no RANDR')
+        x.reply(x.send(randr, 0, x.pack('II', 1, 3)))
+        info = x.reply(x.send(randr, 5, x.pack('I', x.root)))
+        when, config = x.unpack('II', info, 12)
+        sizes = [x.unpack('HH', info, 32 + 8 * i)
+                 for i in range(x.unpack('H', info, 20)[0])]
+        x.reply(x.send(randr, 2, x.pack('IIIHHHxx', x.root, when, config,
+                                        sizes.index((640, 480)), 1, 0)))
+        check(x.geometry(x.root) == (640, 480), 'size after RandR')
+        x.fill(wid, 0x654321, 0, 0, 80, 50)
+        check(pixel(wid, 40, 25) == 0x654321, 'pixel after the resize')
+        x.close()
+
+
 def test_depths(xsdl):
     """The other depths start and have the correct root depth."""
     for depth in (1, 15, 16):
@@ -549,6 +622,43 @@ def test_clipboard(xsdl):
             b.close()
 
 
+def png_rgb(png, px, py):
+    """The (red, green, blue) of one pixel of a PNG file: 8 bits for each
+    sample, RGB, not interlaced."""
+    width, _height, bits, kind = struct.unpack_from('>IIBB', png, 16)
+    check((bits, kind) == (8, 2), 'the PNG file is not RGB')
+    data, pos = b'', 8
+    while pos < len(png):
+        size, name = struct.unpack_from('>I4s', png, pos)
+        if name == b'IDAT':
+            data += png[pos + 8:pos + 8 + size]
+        pos += 12 + size
+    raw = zlib.decompress(data)
+    stride = width * 3
+    prev = bytearray(stride)
+    for row in range(py + 1):
+        start = row * (stride + 1)
+        kind = raw[start]
+        line = bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = line[i - 3] if i >= 3 else 0
+            up = prev[i]
+            corner = prev[i - 3] if i >= 3 else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 255
+            elif kind == 2:
+                line[i] = (line[i] + up) & 255
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 255
+            elif kind == 4:
+                guess = left + up - corner
+                near = min((abs(guess - left), 0), (abs(guess - up), 1),
+                           (abs(guess - corner), 2))[1]
+                line[i] = (line[i] + (left, up, corner)[near]) & 255
+        prev = line
+    return tuple(prev[px * 3:px * 3 + 3])
+
+
 def test_mcp(xsdl):
     """The MCP server: open a display, read the screen, close."""
     if sys.platform == 'win32':
@@ -618,6 +728,25 @@ def test_mcp(xsdl):
             _, text = tool('pointer-locate', {'session': 't1'})
             check('x=100 y=50' in text, 'pointer: ' + text)
             tool('session-close', {'session': 't1'})
+
+            # 256 colours: the picture has the second layer of the screen
+            _, text = tool('session-open', {
+                'name': 't2', 'width': 320, 'height': 200, 'depth': 8,
+                'allow_any_client': True})
+            check('depth 8' in text, 'session-open: ' + text)
+            x = X(int(re.search(r'display :(\d+)', text).group(1)))
+            if (24, TRUE_COLOR) in x.visuals.values():
+                deep_window(x, (20, 10, 60, 40), 0x3060c0, 0xff8000)
+                x.sync()
+                content, text = tool('screenshot', {'session': 't2'})
+                png = base64.b64decode([c for c in content
+                                        if c['type'] == 'image'][0]['data'])
+                check(png_rgb(png, 50, 30) == (0x30, 0x60, 0xc0),
+                      'window pixel %r' % (png_rgb(png, 50, 30),))
+                check(png_rgb(png, 21, 11) == (0xff, 0x80, 0),
+                      'border pixel %r' % (png_rgb(png, 21, 11),))
+            x.close()
+            tool('session-close', {'session': 't2'})
         finally:
             hub.stdin.close()
             try:
@@ -627,7 +756,7 @@ def test_mcp(xsdl):
                 hub.wait()
 
 
-TESTS = [test_depth8, test_depth24, test_depths, test_resize,
+TESTS = [test_depth8, test_depth24, test_overlay, test_depths, test_resize,
          test_many_clients, test_big_endian, test_clipboard, test_mcp]
 
 

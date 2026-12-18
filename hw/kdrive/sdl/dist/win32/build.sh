@@ -45,7 +45,7 @@ if [ ! -f /build/build.ninja ]; then
         -Dtests=false -Ddocs=false -Ddevel-docs=false -Dlisten_tcp=true \
         -Dudev=false -Dudev_kms=false -Dhal=false -Dsystemd_logind=false \
         -Ddri1=false -Ddri2=false -Ddri3=false -Dint10=false \
-        -Dpciaccess=false
+        -Dpciaccess=false -Dxcsecurity=true
 fi
 ninja -C /build
 

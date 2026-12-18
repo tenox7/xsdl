@@ -86,7 +86,7 @@ MESON_ARGS := -Dbuildtype=release -Dpkg_config_path=$(PKGCONF) \
     -Dglx=$(GLX) -Dglx_dri=false -Dglamor=false \
     -Ddri1=false -Ddri2=false -Ddri3=false \
     -Dudev=false -Dudev_kms=false -Dhal=false -Dsystemd_logind=false \
-    -Dint10=false -Dpciaccess=false \
+    -Dint10=false -Dpciaccess=false -Dxcsecurity=true \
     -Dtests=false -Ddocs=false -Ddevel-docs=false -Dlisten_tcp=true
 
 ifeq ($(OS),macos)

@@ -86,8 +86,88 @@ sdlScreenInitialize(KdScreenInfo *screen)
     screen->fb.byteStride = fb.byteStride;
     screen->fb.pixelStride = fb.byteStride * 8 / fb.bitsPerPixel;
 
+    /* A screen with 256 colours gets a second layer with 24 bit colour.
+       A window is in the layer that has its depth. Thus programs that
+       need many colours (OpenGL) can run on such a screen. */
+    memset(&screen->overlay, 0, sizeof(screen->overlay));
+    if (sdlHostOverlayFb(&fb)) {
+        screen->overlay.visuals = (1 << TrueColor);
+        screen->overlay.depth = fb.depth;
+        screen->overlay.bitsPerPixel = fb.bitsPerPixel;
+        screen->overlay.redMask = fb.redMask;
+        screen->overlay.greenMask = fb.greenMask;
+        screen->overlay.blueMask = fb.blueMask;
+        screen->overlay.frameBuffer = fb.pixels;
+        screen->overlay.byteStride = fb.byteStride;
+        screen->overlay.pixelStride = fb.byteStride * 8 / fb.bitsPerPixel;
+    }
+    ((SdlScrPriv *) screen->driver)->overlay =
+        screen->overlay.frameBuffer != NULL;
+
     sdlScreen = screen;
     return TRUE;
+}
+
+/** Call a host function for each box of a region. */
+static void
+sdlForBoxes(RegionPtr pRegion, void (*func) (int, int, int, int))
+{
+    int nbox = RegionNumRects(pRegion);
+    BoxPtr pbox = RegionRects(pRegion);
+
+    while (nbox--) {
+        (*func) (pbox->x1, pbox->y1, pbox->x2, pbox->y2);
+        pbox++;
+    }
+}
+
+/**
+ * A screen with two layers: bring the picture of the two layers up to
+ * date. Each place of the screen shows one layer: fbOverlay knows which.
+ * The agent tools read this picture, thus there is no limit of times
+ * each second here. sdlRedisplay() copies the picture to the window.
+ */
+static void
+sdlOverlaySync(ScreenPtr pScreen)
+{
+    KdScreenPriv(pScreen);
+    SdlScrPriv *scrpriv = pScreenPriv->screen->driver;
+    FbOverlayScrPrivPtr over;
+    RegionPtr top, base, upper;
+    RegionRec all, part;
+
+    if (!scrpriv->overlay || !scrpriv->pDamage || !scrpriv->pDamageOverlay)
+        return;
+
+    over = fbOverlayGetScrPriv(pScreen);
+    top = &over->layer[1].u.run.region;
+    base = DamageRegion(scrpriv->pDamage);
+    upper = DamageRegion(scrpriv->pDamageOverlay);
+    if (!RegionNotEmpty(base) && !RegionNotEmpty(upper) &&
+        RegionEqual(top, &scrpriv->overlayShown))
+        return;
+
+    RegionNull(&all);
+    RegionNull(&part);
+    RegionUnion(&all, base, upper);
+    /* a place that went from one layer to the other */
+    RegionSubtract(&part, top, &scrpriv->overlayShown);
+    RegionUnion(&all, &all, &part);
+    RegionSubtract(&part, &scrpriv->overlayShown, top);
+    RegionUnion(&all, &all, &part);
+    RegionCopy(&scrpriv->overlayShown, top);
+    DamageEmpty(scrpriv->pDamage);
+    DamageEmpty(scrpriv->pDamageOverlay);
+
+    RegionIntersect(&part, &all, top);
+    sdlForBoxes(&part, sdlHostUpdateOverlay);
+    RegionSubtract(&part, &all, top);
+    sdlForBoxes(&part, sdlHostUpdate);
+
+    RegionUnion(&scrpriv->pending, &scrpriv->pending, &all);
+    sdlMcpScreenChanged(&all);
+    RegionUninit(&part);
+    RegionUninit(&all);
 }
 
 /** Copy the damaged area to the window, at most sdlHostOptions.fps times
@@ -98,8 +178,9 @@ sdlRedisplay(ScreenPtr pScreen, void *timeout)
     KdScreenPriv(pScreen);
     KdScreenInfo *screen = pScreenPriv->screen;
     SdlScrPriv *scrpriv = screen->driver;
-    RegionPtr pRegion = scrpriv->pDamage ?
-        DamageRegion(scrpriv->pDamage) : NULL;
+    /* two layers: sdlOverlaySync() collects the changed area */
+    RegionPtr pRegion = scrpriv->overlay ? &scrpriv->pending :
+        scrpriv->pDamage ? DamageRegion(scrpriv->pDamage) : NULL;
     Bool dirty = pRegion && RegionNotEmpty(pRegion);
     int fps = sdlHostOptions.fps > 0 ? sdlHostOptions.fps : 60;
     CARD32 interval = 1000 / fps;
@@ -124,10 +205,16 @@ sdlRedisplay(ScreenPtr pScreen, void *timeout)
             pbox = RegionExtents(pRegion);
         }
         while (nbox--) {
-            sdlHostUpdate(pbox->x1, pbox->y1, pbox->x2, pbox->y2);
+            if (scrpriv->overlay)
+                sdlHostUpload(pbox->x1, pbox->y1, pbox->x2, pbox->y2);
+            else
+                sdlHostUpdate(pbox->x1, pbox->y1, pbox->x2, pbox->y2);
             pbox++;
         }
-        DamageEmpty(scrpriv->pDamage);
+        if (scrpriv->overlay)
+            RegionEmpty(pRegion);
+        else
+            DamageEmpty(scrpriv->pDamage);
     }
 
     sdlHostPresent();
@@ -162,6 +249,9 @@ sdlScreenBlockHandler(ScreenPtr pScreen, void *timeout)
         if (delay >= 0)
             AdjustWaitForDelay(timeout, delay);
     }
+
+    /* before the agent tools look at the screen */
+    sdlOverlaySync(pScreen);
 
     /* tool calls of agents */
     sdlMcpBlockHandler(timeout);
@@ -263,6 +353,19 @@ sdlScreenResize(ScreenPtr pScreen, int width, int height, Bool fromHost)
                                     screen->fb.bitsPerPixel,
                                     screen->fb.byteStride,
                                     screen->fb.frameBuffer);
+    if (sdlHostOverlayFb(&fb)) {
+        FbOverlayScrPrivPtr over = fbOverlayGetScrPriv(pScreen);
+
+        screen->overlay.frameBuffer = fb.pixels;
+        screen->overlay.byteStride = fb.byteStride;
+        screen->overlay.pixelStride = fb.byteStride * 8 / fb.bitsPerPixel;
+        (*pScreen->ModifyPixmapHeader) (over->layer[1].u.run.pixmap,
+                                        width, height,
+                                        screen->overlay.depth,
+                                        screen->overlay.bitsPerPixel,
+                                        screen->overlay.byteStride,
+                                        screen->overlay.frameBuffer);
+    }
 
     /* this gives the root window the new size */
     if (wasEnabled)
@@ -414,6 +517,21 @@ sdlCreateResources(ScreenPtr pScreen)
         return FALSE;
 
     DamageRegister(&pPixmap->drawable, scrpriv->pDamage);
+
+    RegionNull(&scrpriv->overlayShown);
+    RegionNull(&scrpriv->pending);
+    if (scrpriv->overlay) {
+        FbOverlayScrPrivPtr over = fbOverlayGetScrPriv(pScreen);
+
+        scrpriv->pDamageOverlay = DamageCreate((DamageReportFunc) 0,
+                                               (DamageDestroyFunc) 0,
+                                               DamageReportNone, TRUE,
+                                               pScreen, pScreen);
+        if (!scrpriv->pDamageOverlay)
+            return FALSE;
+        DamageRegister(&over->layer[1].u.run.pixmap->drawable,
+                       scrpriv->pDamageOverlay);
+    }
     sdlDamageAll(pScreen);
 
     return sdlMcpInit(pScreen);
@@ -429,6 +547,12 @@ sdlCloseScreen(ScreenPtr pScreen)
     if (scrpriv && scrpriv->pDamage) {
         DamageDestroy(scrpriv->pDamage);
         scrpriv->pDamage = NULL;
+        RegionUninit(&scrpriv->overlayShown);
+        RegionUninit(&scrpriv->pending);
+    }
+    if (scrpriv && scrpriv->pDamageOverlay) {
+        DamageDestroy(scrpriv->pDamageOverlay);
+        scrpriv->pDamageOverlay = NULL;
     }
 }
 
@@ -437,10 +561,20 @@ sdlScreenFini(KdScreenInfo *screen)
 {
     sdlHostScreenFini();
     screen->fb.frameBuffer = NULL;
+    screen->overlay.frameBuffer = NULL;
     free(screen->driver);
     screen->driver = NULL;
     if (sdlScreen == screen)
         sdlScreen = NULL;
+}
+
+/** DPMS and the screen saver. There is no monitor to switch off: the
+ *  window shows black for each mode that is not "on". */
+Bool
+sdlDpms(ScreenPtr pScreen, int mode)
+{
+    sdlHostBlank(mode != KD_DPMS_NORMAL);
+    return TRUE;
 }
 
 void

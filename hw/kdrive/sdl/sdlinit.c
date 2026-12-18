@@ -390,8 +390,11 @@ ddxUseMsg(void)
 #ifdef XSDL_GLX
     ErrorF("-iglx                No OpenGL (GLX) for the programs. Default:\n");
     ErrorF("                     the graphics card of this computer draws\n");
-    ErrorF("                     their OpenGL (24 bit colour screens only)\n");
+    ErrorF("                     their OpenGL (screens with 24 bit colour,\n");
+    ErrorF("                     and with 256 colours and the overlay)\n");
 #endif
+    ErrorF("-nooverlay           A screen with 256 colours has no second layer\n");
+    ErrorF("                     with 24 bit colour (and thus no OpenGL)\n");
     ErrorF("-byteswappedclients  Refuse programs with the other byte order.\n");
     ErrorF("                     Default: permit them\n");
     ErrorF("-once                Stop when the first XDMCP session ends\n");
@@ -505,6 +508,10 @@ ddxProcessArgument(int argc, char **argv, int i)
         sdlHostOptions.resizeable = true;
         return 1;
     }
+    if (!strcmp(argv[i], "-nooverlay")) {
+        sdlHostOptions.overlay = false;
+        return 1;
+    }
     if (!strcmp(argv[i], "-emulate3")) {
         sdlEmulate3 = TRUE;
         return 1;
@@ -612,6 +619,8 @@ KdCardFuncs sdlFuncs = {
     .scrfini          = sdlScreenFini,
 
     /* initCursor is set in ddxInit() */
+
+    .dpms             = sdlDpms,
 
     .getColors        = sdlGetColors,
     .putColors        = sdlPutColors,

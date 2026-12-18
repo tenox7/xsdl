@@ -19,6 +19,7 @@
 SdlHostOptions sdlHostOptions = {
     .zoom = 1,
     .fps = 60,
+    .overlay = true,
 };
 
 /* poll intervals in milliseconds, see sdlHostPollDelay() */
@@ -34,12 +35,15 @@ static struct {
     SDL_Texture *texture;
     SDL_PixelFormat format;     /* of the texture */
     SdlHostFb fb;
+    SdlHostFb overlay;          /* the second layer; no pixels: none */
+    SdlHostFb view;             /* the picture of the two layers */
     bool resizePending;         /* the user changed the window size */
     int resizeW, resizeH;       /* the new window size */
     Uint64 resizeTime;          /* when the size changed last */
     Uint64 resizeOwn;           /* when this program set the window size */
     uint32_t palette[256];      /* XRGB8888 */
     bool needPresent;
+    bool blank;                 /* show black, not the screen */
     bool dumpStale;             /* debug: the dump file is not current */
     Uint64 dumpDue;             /* debug: when to write the dump file */
     Uint64 lastActivity;
@@ -495,6 +499,26 @@ sdlHostScreenInit(int width, int height, int depth, SdlHostFb *fb)
     if (!host.fb.pixels)
         return false;
 
+    /* the second layer: programs that need many colours (OpenGL) get
+       them on a screen with 256 */
+    if (sdlHostOptions.overlay && depth == 8) {
+        host.overlay.width = width;
+        host.overlay.height = height;
+        host.overlay.depth = 24;
+        host.overlay.bitsPerPixel = 32;
+        host.overlay.redMask = 0xff0000;
+        host.overlay.greenMask = 0x00ff00;
+        host.overlay.blueMask = 0x0000ff;
+        host.overlay.byteStride = width * 4;
+        host.overlay.pixels = calloc(height, host.overlay.byteStride);
+        host.view = host.overlay;
+        host.view.pixels = calloc(height, host.view.byteStride);
+        if (!host.overlay.pixels || !host.view.pixels) {
+            sdlHostScreenFini();
+            return false;
+        }
+    }
+
     if (sdlHostOptions.headless) {
         *fb = host.fb;
         return true;
@@ -517,13 +541,15 @@ sdlHostScreenInit(int width, int height, int depth, SdlHostFb *fb)
 const SdlHostFb *
 sdlHostGetFb(void)
 {
+    if (host.view.pixels)
+        return &host.view;
     return host.fb.pixels ? &host.fb : NULL;
 }
 
 bool
 sdlHostScreenResize(int width, int height, bool setWindow, SdlHostFb *fb)
 {
-    uint8_t *pixels;
+    uint8_t *pixels, *over = NULL, *view = NULL;
     int stride;
 
     if (!host.inited || !host.fb.pixels || width <= 0 || height <= 0)
@@ -533,10 +559,22 @@ sdlHostScreenResize(int width, int height, bool setWindow, SdlHostFb *fb)
     pixels = calloc(height, stride);
     if (!pixels)
         return false;
+    if (host.overlay.pixels) {
+        over = calloc(height, (size_t) width * 4);
+        view = calloc(height, (size_t) width * 4);
+        if (!over || !view) {
+            free(pixels);
+            free(over);
+            free(view);
+            return false;
+        }
+    }
 
     if (!sdlHostOptions.headless) {
         if (!textureCreate(width, height)) {
             free(pixels);
+            free(over);
+            free(view);
             return false;
         }
         if (setWindow && !sdlHostOptions.fullscreen) {
@@ -556,6 +594,16 @@ sdlHostScreenResize(int width, int height, bool setWindow, SdlHostFb *fb)
     host.fb.width = width;
     host.fb.height = height;
     host.fb.byteStride = stride;
+    if (over) {
+        free(host.overlay.pixels);
+        free(host.view.pixels);
+        host.overlay.pixels = over;
+        host.overlay.width = width;
+        host.overlay.height = height;
+        host.overlay.byteStride = width * 4;
+        host.view = host.overlay;
+        host.view.pixels = view;
+    }
     host.mouseX = clampInt(host.mouseX, width);
     host.mouseY = clampInt(host.mouseY, height);
     *fb = host.fb;
@@ -567,6 +615,19 @@ sdlHostScreenFini(void)
 {
     free(host.fb.pixels);
     host.fb.pixels = NULL;
+    free(host.overlay.pixels);
+    memset(&host.overlay, 0, sizeof(host.overlay));
+    free(host.view.pixels);
+    memset(&host.view, 0, sizeof(host.view));
+}
+
+bool
+sdlHostOverlayFb(SdlHostFb *fb)
+{
+    if (!host.overlay.pixels)
+        return false;
+    *fb = host.overlay;
+    return true;
 }
 
 void
@@ -596,7 +657,7 @@ sdlHostUpdate(int x1, int y1, int x2, int y2)
     void *pixels;
     int pitch, x, y;
 
-    if (!host.texture || !fb->pixels)
+    if ((!host.texture && !host.view.pixels) || !fb->pixels)
         return;
 
     if (x1 < 0)
@@ -609,6 +670,19 @@ sdlHostUpdate(int x1, int y1, int x2, int y2)
         y2 = fb->height;
     if (x1 >= x2 || y1 >= y2)
         return;
+
+    if (host.view.pixels) {
+        /* two layers, 256 colours in this one */
+        for (y = y1; y < y2; y++) {
+            const uint8_t *src = fb->pixels + (size_t) y * fb->byteStride;
+            uint32_t *out = (uint32_t *) (void *)
+                (host.view.pixels + (size_t) y * host.view.byteStride);
+
+            for (x = x1; x < x2; x++)
+                out[x] = host.palette[src[x]];
+        }
+        return;
+    }
 
     rect.x = x1;
     rect.y = y1;
@@ -652,6 +726,65 @@ sdlHostUpdate(int x1, int y1, int x2, int y2)
             break;
         }
     }
+
+    SDL_UnlockTexture(host.texture);
+    host.needPresent = true;
+    sdlHostGlRestore();
+}
+
+/* Limit a rectangle to the picture of the two layers. */
+static bool
+viewClip(int *x1, int *y1, int *x2, int *y2)
+{
+    if (!host.view.pixels)
+        return false;
+    if (*x1 < 0)
+        *x1 = 0;
+    if (*y1 < 0)
+        *y1 = 0;
+    if (*x2 > host.view.width)
+        *x2 = host.view.width;
+    if (*y2 > host.view.height)
+        *y2 = host.view.height;
+    return *x1 < *x2 && *y1 < *y2;
+}
+
+void
+sdlHostUpdateOverlay(int x1, int y1, int x2, int y2)
+{
+    int y;
+
+    if (!viewClip(&x1, &y1, &x2, &y2))
+        return;
+    for (y = y1; y < y2; y++) {
+        size_t at = (size_t) y * host.view.byteStride + (size_t) x1 * 4;
+
+        memcpy(host.view.pixels + at, host.overlay.pixels + at,
+               (size_t) (x2 - x1) * 4);
+    }
+}
+
+void
+sdlHostUpload(int x1, int y1, int x2, int y2)
+{
+    SDL_Rect rect;
+    void *pixels;
+    int pitch, y;
+
+    if (!host.texture || !viewClip(&x1, &y1, &x2, &y2))
+        return;
+
+    rect.x = x1;
+    rect.y = y1;
+    rect.w = x2 - x1;
+    rect.h = y2 - y1;
+    if (!SDL_LockTexture(host.texture, &rect, &pixels, &pitch))
+        return;
+
+    for (y = 0; y < rect.h; y++)
+        memcpy((uint8_t *) pixels + (size_t) y * pitch,
+               host.view.pixels + (size_t) (y1 + y) * host.view.byteStride +
+               (size_t) x1 * 4, (size_t) rect.w * 4);
 
     SDL_UnlockTexture(host.texture);
     host.needPresent = true;
@@ -703,11 +836,21 @@ sdlHostPresent(void)
 
     SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
     SDL_RenderClear(host.renderer);
-    SDL_RenderTexture(host.renderer, host.texture, NULL, NULL);
+    if (!host.blank)
+        SDL_RenderTexture(host.renderer, host.texture, NULL, NULL);
     debugDumpFrame();
     SDL_RenderPresent(host.renderer);
     host.needPresent = false;
     sdlHostGlRestore();
+}
+
+void
+sdlHostBlank(bool blank)
+{
+    if (host.blank == blank)
+        return;
+    host.blank = blank;
+    host.needPresent = true;
 }
 
 bool

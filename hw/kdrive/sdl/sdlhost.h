@@ -21,6 +21,8 @@ typedef struct {
     bool fullscreen;        /**< start in a fullscreen window */
     bool swCursor;          /**< the X server draws the cursor itself */
     bool resizeable;        /**< the X screen gets the size of the window */
+    bool overlay;           /**< a screen with 256 colours gets a second
+                                 layer with 24 bit colour */
     int zoom;               /**< initial window size = screen size * zoom */
     int fps;                /**< maximum number of presents per second */
     const char *title;      /**< window title, NULL for the default */
@@ -107,11 +109,35 @@ void sdlHostSetColor(unsigned index, unsigned red, unsigned green,
 void sdlHostGetColor(unsigned index, unsigned *red, unsigned *green,
                      unsigned *blue);
 
-/** Copy a framebuffer rectangle to the window texture. */
+/**
+ * The second layer of the screen: 24 bit colour, 32 bits per pixel. It
+ * has the size of the screen. A screen with two layers has a picture of
+ * the two layers together: sdlHostUpdate() and sdlHostUpdateOverlay()
+ * make it, sdlHostUpload() copies it to the window texture and
+ * sdlHostGetFb() gives it.
+ * @return false if the screen has one layer only
+ */
+bool sdlHostOverlayFb(SdlHostFb *fb);
+
+/**
+ * Copy a framebuffer rectangle to the window texture. On a screen with
+ * two layers: to the picture of the two layers.
+ */
 void sdlHostUpdate(int x1, int y1, int x2, int y2);
+
+/** Copy a rectangle of the second layer to the picture of the two
+ *  layers. */
+void sdlHostUpdateOverlay(int x1, int y1, int x2, int y2);
+
+/** Copy a rectangle of the picture of the two layers to the window
+ *  texture. */
+void sdlHostUpload(int x1, int y1, int x2, int y2);
 
 /** Show the window texture. */
 void sdlHostPresent(void);
+
+/** true: the window shows black, not the screen (DPMS, screen saver). */
+void sdlHostBlank(bool blank);
 
 /** @return true if the window must be drawn again (expose, resize) */
 bool sdlHostNeedsPresent(void);
@@ -143,7 +169,8 @@ void sdlHostCursorDestroy(void *cursor);
 /** Show the given cursor in the window. NULL hides the cursor. */
 void sdlHostCursorSet(void *cursor);
 
-/** The framebuffer of the screen, or NULL before the screen exists. */
+/** The framebuffer of the screen, or NULL before the screen exists. On a
+ *  screen with two layers: the picture of the two layers. */
 const SdlHostFb *sdlHostGetFb(void);
 
 /** The full path of this program. */

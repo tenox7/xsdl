@@ -57,6 +57,7 @@ void mcpSrvBlockHandler(void *timeout);
 Bool mcpScreenInit(ScreenPtr pScreen);
 void mcpScreenFini(void);
 void mcpScreenResized(void);
+void mcpScreenChanged(RegionPtr region);
 /** Start (or stop) to watch the screen for changes. */
 void mcpScreenArm(Bool on);
 /** Look at the changes. Returns the time in ms until the next call is

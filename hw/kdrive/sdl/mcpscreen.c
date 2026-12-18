@@ -137,7 +137,9 @@ mcpScreenHeight(void)
 int
 mcpScreenDepth(void)
 {
-    return scr.fb ? scr.fb->depth : 0;
+    /* not the depth of scr.fb: for a screen with two layers that is the
+       picture of the two layers, with 24 bit colour */
+    return scr.fb && scr.pScreen ? scr.pScreen->rootDepth : 0;
 }
 
 Bool
@@ -730,6 +732,15 @@ mcpScreenArm(Bool on)
         scr.prev = NULL;
         framesFree();
     }
+}
+
+/** A screen with two layers: a part of the picture changed. The damage
+ *  record is on the first layer only, so add that part here. */
+void
+mcpScreenChanged(RegionPtr region)
+{
+    if (scr.damage)
+        DamageReportDamage(scr.damage, region);
 }
 
 /** The framebuffer has a new size: the copy of the old one is no good. */

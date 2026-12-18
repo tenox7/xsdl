@@ -23,7 +23,8 @@
  * and does not see the framebuffer object.
  *
  * Limits:
- *  - TrueColor screens with 32 bits per pixel only (-geometry WxHx24);
+ *  - windows with 24 bit colour only: a screen with 24 bit colour, or
+ *    a screen with 256 colours and its second layer (see sdl.c);
  *  - two contexts that draw to one window do not see the pixels of each
  *    other;
  *  - the drawable to read from must be the drawable to draw to;
@@ -1037,13 +1038,21 @@ sdlGlxScreenProbe(ScreenPtr pScreen)
     Bool ok;
     int i;
 
-    for (i = 0; i < pScreen->numVisuals; i++)
-        if (pScreen->visuals[i].vid == pScreen->rootVisual)
-            visual = &pScreen->visuals[i];
-    if (!visual || visual->class != TrueColor || visual->nplanes != 24 ||
-        pScreen->rootDepth != 24) {
+    /* The windows of OpenGL programs have 24 bit colour. A screen with
+       256 colours has such windows in its second layer. */
+    for (i = 0; i < pScreen->numVisuals; i++) {
+        VisualPtr v = &pScreen->visuals[i];
+
+        if (v->class == TrueColor && v->nplanes == 24 &&
+            v->redMask == 0xff0000 && v->greenMask == 0x00ff00 &&
+            v->blueMask == 0x0000ff &&
+            (!visual || v->vid == pScreen->rootVisual))
+            visual = v;
+    }
+    if (!visual || BitsPerPixel(24) != 32) {
         LogMessageVerb(X_INFO, 1, "Xsdl: no GLX: it needs a screen with "
-                       "24 bit colour (-geometry WxHx24)\n");
+                       "24 bit colour (-geometry WxHx24), or with 256 "
+                       "colours and the overlay\n");
         return NULL;
     }
     if (!sdlHostGlInit()) {
