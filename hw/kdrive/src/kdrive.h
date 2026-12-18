@@ -109,6 +109,9 @@ typedef struct _KdScreenInfo {
     int mynum;
     xPoint origin;
     KdFrameBuffer fb;
+    /* A second layer with a different depth (fbOverlay), for a DDX
+       that shows the two layers together. No frameBuffer: none. */
+    KdFrameBuffer overlay;
 } KdScreenInfo;
 
 typedef struct _KdCardFuncs {
@@ -160,6 +163,7 @@ typedef struct {
 
     CreateScreenResourcesProcPtr CreateScreenResources;
     CloseScreenProcPtr CloseScreen;
+    CreateWindowProcPtr CreateWindow;
 } KdPrivScreenRec, *KdPrivScreenPtr;
 
 typedef enum _kdPointerState {

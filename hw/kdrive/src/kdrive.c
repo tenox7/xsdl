@@ -673,7 +673,8 @@ Bool KdCreateScreenResources(ScreenPtr pScreen)
     KdScreenPriv(pScreen);
     KdCardInfo *card = pScreenPriv->card;
 
-    if (!miCreateScreenResources(pScreen))
+    /* miCreateScreenResources(), or the one of fbOverlay */
+    if (!(*pScreenPriv->CreateScreenResources) (pScreen))
         return FALSE;
 
     if (card->cfuncs->createRes)
@@ -694,7 +695,8 @@ Bool KdCloseScreen(ScreenPtr pScreen)
 
     pScreenPriv->closed = TRUE;
 
-    ret = fbCloseScreen(pScreen);
+    /* fbCloseScreen(), or the one of fbOverlay */
+    ret = (*pScreenPriv->CloseScreen) (pScreen);
 
     KdDPMS(pScreen, KD_DPMS_NORMAL);
 
@@ -781,7 +783,8 @@ KdCreateWindow(WindowPtr pWin)
             RegionBreak(&pWin->clipList);
         }
     }
-    return fbCreateWindow(pWin);
+    /* fbCreateWindow(), or the one of fbOverlay */
+    return (*KdGetScreenPriv(pWin->drawable.pScreen)->CreateWindow) (pWin);
 }
 
 void
@@ -913,13 +916,35 @@ bool KdScreenInit(ScreenPtr pScreen, int argc, char **argv, void *closure)
     pScreen->SaveScreen = KdSaveScreen;
     pScreen->CreateWindow = KdCreateWindow;
 
-    if (!fbFinishScreenInit(pScreen,
+    if (screen->overlay.frameBuffer) {
+        /* two layers: the windows go to the layer with their depth */
+        if (!fbOverlayFinishScreenInit(pScreen,
+                                       screen->fb.frameBuffer,
+                                       screen->overlay.frameBuffer,
+                                       width, height,
+                                       monitorResolution, monitorResolution,
+                                       screen->fb.pixelStride,
+                                       screen->overlay.pixelStride,
+                                       screen->fb.bitsPerPixel,
+                                       screen->overlay.bitsPerPixel,
+                                       screen->fb.depth,
+                                       screen->overlay.depth)) {
+            return FALSE;
+        }
+    }
+    else if (!fbFinishScreenInit(pScreen,
                             screen->fb.frameBuffer,
                             width, height,
                             monitorResolution, monitorResolution,
                             screen->fb.pixelStride, screen->fb.bitsPerPixel)) {
         return FALSE;
     }
+    pScreenPriv->CreateScreenResources = pScreen->CreateScreenResources;
+    pScreenPriv->CloseScreen = pScreen->CloseScreen;
+    /* fbOverlay sets its own function: keep KdCreateWindow() first */
+    pScreenPriv->CreateWindow = pScreen->CreateWindow == KdCreateWindow ?
+        fbCreateWindow : pScreen->CreateWindow;
+    pScreen->CreateWindow = KdCreateWindow;
 
     /*
      * Fix screen sizes; for some reason mi takes dpi instead of mm.
@@ -1094,6 +1119,13 @@ static void KdAddScreen(KdScreenInfo * screen, int argc, char **argv)
             rm = screen->fb.redMask;
             gm = screen->fb.greenMask;
             bm = screen->fb.blueMask;
+        }
+        else if (screen->overlay.frameBuffer &&
+                 screenInfo.formats[i].depth == screen->overlay.depth) {
+            visuals = screen->overlay.visuals;
+            rm = screen->overlay.redMask;
+            gm = screen->overlay.greenMask;
+            bm = screen->overlay.blueMask;
         }
         fbSetVisualTypesAndMasks(screenInfo.formats[i].depth,
                                  visuals,

@@ -134,6 +134,12 @@ KdInstallColormap(ColormapPtr pCmap)
     if (pCmap == pScreenPriv->pInstalledmap)
         return;
 
+    /* A colormap of the overlay layer has fixed colours. It does not
+       use the palette: the palette stays with the installed map. */
+    if (pScreenPriv->screen->overlay.frameBuffer &&
+        pCmap->pVisual->nplanes != pScreenPriv->screen->fb.depth)
+        return;
+
     /* Tell X clients that the installed colormap is going away. */
     if (pScreenPriv->pInstalledmap)
         WalkTree(pScreenPriv->pInstalledmap->pScreen, TellLostMap,
