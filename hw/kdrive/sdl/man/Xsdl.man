@@ -130,6 +130,12 @@ arguments.
 No OpenGL (GLX) for the programs. See
 .BR OPENGL .
 .TP 8
+.B +iglx
+OpenGL (GLX) also with
+.BR \-headless .
+See
+.BR OPENGL .
+.TP 8
 .B \-nooverlay
 A screen with 256 colours has no second layer with 24 bit colour. See
 .BR OVERLAY .
@@ -231,9 +237,19 @@ with LIBGL_ALWAYS_INDIRECT=1) are drawn by the graphics hardware of the
 host computer, through an OpenGL context of SDL. The protocol limits these
 programs to OpenGL 1.4.
 Other programs draw on their own computer and send pictures.
-There is no GLX on Windows, no GLX with
+There is no GLX on Windows and no GLX on screens with other depths.
+.PP
+With
 .B \-headless
-and no GLX on screens with other depths.
+there is GLX only when you also give
+.BR +iglx .
+.B Xsdl
+then makes a window that does not show, only for OpenGL.
+On a computer with no display (a Linux server),
+.B Xsdl
+uses the "offscreen" video driver of SDL, which draws through EGL (for
+example in software, with Mesa).
+On macOS this needs the session of a user at the screen.
 .SH EXTENSIONS
 .B Xsdl
 has these extensions of the X protocol: BIG-REQUESTS, Composite (not with

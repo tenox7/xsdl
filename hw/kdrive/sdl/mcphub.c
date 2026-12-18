@@ -810,6 +810,7 @@ toolSessionOpen(const char *id, const JVal *args)
     int depth = jsonInt(args, "depth", 24);
     int port = jsonInt(args, "port", 0);
     bool headless = jsonBool(args, "headless", true);
+    bool opengl = jsonBool(args, "opengl", false);
     char autoName[16], geometry[48], portText[16];
     char *xargs[24];
     int n = 0, i;
@@ -905,6 +906,9 @@ toolSessionOpen(const char *id, const JVal *args)
     xargs[n++] = geometry;
     if (headless)
         xargs[n++] = (char *) "-headless";
+    /* a headless session has OpenGL only when the agent asks */
+    if (opengl)
+        xargs[n++] = (char *) "+iglx";
     if (anyClient)
         xargs[n++] = (char *) "-ac";
     if (layout) {

@@ -332,11 +332,13 @@ def test_depth24(xsdl):
         x.close()
 
 
-def deep_window(x, rect, background, border_pixel):
+def deep_window(x, rect, background, border_pixel, visual=None):
     """A mapped window with 24 bit colour and a border of 4 pixels, on a
-    screen of any depth. rect: x, y, width, height."""
-    visual = [v for v, kind in sorted(x.visuals.items())
-              if kind == (24, TRUE_COLOR)][0]
+    screen of any depth. rect: x, y, width, height. visual: a visual
+    with 24 bit colour (default: the first)."""
+    if visual is None:
+        visual = [v for v, kind in sorted(x.visuals.items())
+                  if kind == (24, TRUE_COLOR)][0]
     colormap = x.new_id()
     x.send(78, 0, x.pack('III', colormap, x.root, visual))
     wid = x.new_id()
@@ -494,6 +496,75 @@ def test_video(xsdl):
         x = X(server.display)
         wid, _ = deep_window(x, (0, 0, 300, 200), 0, 0)
         video_checks(x, wid)
+        x.close()
+
+
+def glx_checks(x):
+    """GLX: an OpenGL context draws in a window with two buffers, and the
+    picture comes into the window at SwapBuffers."""
+    glx = x.extension('GLX')
+    if not glx:
+        raise Skip('Xsdl has no OpenGL here')
+    data = x.reply(x.send(glx, 7, x.pack('II', 1, 4)))     # QueryVersion
+    check(x.unpack('II', data, 8) == (1, 4), 'GLX version')
+    data = x.reply(x.send(glx, 14, x.pack('I', 0)))    # GetVisualConfigs
+    count, props = x.unpack('II', data, 8)
+    configs = [x.unpack('%dI' % props, data, 32 + i * props * 4)
+               for i in range(count)]
+    # the visual, RGBA, 8 bits of red, two buffers
+    visual = [c[0] for c in configs if c[2] and c[3] == 8 and c[11]]
+    check(visual, 'no visual with two buffers')
+    check(x.visuals.get(visual[0]) == (24, TRUE_COLOR), 'the GLX visual')
+    wid, _ = deep_window(x, (10, 10, 120, 100), 0, 0, visual[0])
+    context = x.new_id()
+    x.send(glx, 3, x.pack('IIIIBxxx', context, visual[0], 0, 0, 0))
+    data = x.reply(x.send(glx, 5, x.pack('III', wid, context, 0)))
+    tag = x.unpack('I', data, 8)[0]                     # MakeCurrent
+    # Render: glClearColor, glClear, then a second colour in a rectangle
+    # at the origin of OpenGL (bottom left): glEnable(GL_SCISSOR_TEST),
+    # glScissor, glClearColor, glClear
+    x.send(glx, 1, x.pack('I', tag) +
+           x.pack('HHffff', 20, 130, 0.2, 0.4, 0.8, 1.0) +
+           x.pack('HHI', 8, 127, 0x4000) +
+           x.pack('HHI', 8, 139, 0x0c11) +
+           x.pack('HHiiii', 20, 103, 0, 0, 40, 20) +
+           x.pack('HHffff', 20, 130, 1.0, 0.6, 0.0, 1.0) +
+           x.pack('HHI', 8, 127, 0x4000))
+    check(struct.unpack_from('<I', x.image(wid, 60, 50, 1, 1))[0] &
+          0xffffff == 0, 'the picture shows before SwapBuffers')
+    x.send(glx, 11, x.pack('II', tag, wid))              # SwapBuffers
+
+    def near(place, want):
+        got = struct.unpack_from('<I', x.image(wid, *place, 1, 1))[0]
+        return all(abs((got >> s & 255) - (want >> s & 255)) <= 2
+                   for s in (0, 8, 16)), '%06x at %r' % (got & 0xffffff,
+                                                         place)
+    check(*near((60, 10), 0x3366cc))
+    check(*near((60, 79), 0x3366cc))
+    check(*near((20, 90), 0xff9900))
+    check(*near((39, 80), 0xff9900))
+    check(*near((40, 90), 0x3366cc))
+    x.send(glx, 5, x.pack('III', 0, 0, tag))    # MakeCurrent: no context
+    x.send(glx, 4, x.pack('I', context))                # DestroyContext
+    x.sync()
+
+
+def test_glx(xsdl):
+    """OpenGL (GLX) also with no window, with the option +iglx."""
+    with Server(xsdl, '-geometry', '400x300x24', '+iglx') as server:
+        x = X(server.display)
+        glx_checks(x)
+        x.close()
+    # 256 colours: OpenGL draws in the second layer
+    with Server(xsdl, '-geometry', '400x300x8', '+iglx') as server:
+        x = X(server.display)
+        check(x.root_depth == 8, 'the depth of the root window')
+        glx_checks(x)
+        x.close()
+    # not asked for: a server with no window has no GLX
+    with Server(xsdl, '-geometry', '400x300x24') as server:
+        x = X(server.display)
+        check(not x.extension('GLX'), 'GLX without +iglx')
         x.close()
 
 
@@ -802,9 +873,12 @@ def test_mcp(xsdl):
             hub.stdin.write(b'{"jsonrpc":"2.0",'
                             b'"method":"notifications/initialized"}\n')
             hub.stdin.flush()
-            names = [t['name'] for t in rpc('tools/list')['tools']]
+            tools = {t['name']: t for t in rpc('tools/list')['tools']}
             for name in ('session-open', 'screenshot', 'key', 'mouse-click'):
-                check(name in names, 'no tool ' + name)
+                check(name in tools, 'no tool ' + name)
+            options = tools['session-open']['inputSchema']['properties']
+            for name in ('depth', 'headless', 'opengl'):
+                check(name in options, 'session-open has no ' + name)
 
             _, text = tool('session-open', {
                 'name': 't1', 'width': 400, 'height': 300, 'depth': 8,
@@ -850,9 +924,9 @@ def test_mcp(xsdl):
                 hub.wait()
 
 
-TESTS = [test_depth8, test_depth24, test_overlay, test_video, test_depths,
-         test_resize, test_many_clients, test_big_endian, test_clipboard,
-         test_mcp]
+TESTS = [test_depth8, test_depth24, test_overlay, test_video, test_glx,
+         test_depths, test_resize, test_many_clients, test_big_endian,
+         test_clipboard, test_mcp]
 
 
 def main():

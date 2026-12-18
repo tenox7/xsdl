@@ -74,6 +74,12 @@ if build_glx and host_machine.system() != 'windows'
     xsdl_dep += dependency('gl', version: '>= 1.2')
 endif
 
+# macOS: sdlhost.c asks if a user is at the screen
+if host_machine.system() == 'darwin'
+    xsdl_dep += dependency('appleframeworks',
+                           modules: ['CoreGraphics', 'CoreFoundation'])
+endif
+
 xsdl_server = executable(
     'Xsdl',
     srcs,

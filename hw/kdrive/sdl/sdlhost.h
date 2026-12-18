@@ -18,6 +18,7 @@
 /** Options from the command line. Set them before sdlHostInit(). */
 typedef struct {
     bool headless;              /* no window: for use by an agent */
+    bool headlessGl;            /* headless: OpenGL (GLX) is wanted too */
     bool fullscreen;        /**< start in a fullscreen window */
     bool swCursor;          /**< the X server draws the cursor itself */
     bool resizeable;        /**< the X screen gets the size of the window */

@@ -392,6 +392,8 @@ ddxUseMsg(void)
     ErrorF("                     the graphics card of this computer draws\n");
     ErrorF("                     their OpenGL (screens with 24 bit colour,\n");
     ErrorF("                     and with 256 colours and the overlay)\n");
+    ErrorF("+iglx                OpenGL also with -headless, through a window\n");
+    ErrorF("                     that does not show\n");
 #endif
     ErrorF("-nooverlay           A screen with 256 colours has no second layer\n");
     ErrorF("                     with 24 bit colour (and thus no OpenGL)\n");
@@ -466,6 +468,12 @@ ddxProcessArgument(int argc, char **argv, int i)
         return 2;
     }
 
+    if (!strcmp(argv[i], "+iglx")) {
+        /* OpenGL also with -headless. Return 0: the X server reads
+           this option too. */
+        sdlHostOptions.headlessGl = true;
+        return 0;
+    }
     if (!strcmp(argv[i], "-headless")) {
         sdlHostOptions.headless = true;
         mcpSessionOptions.headless = true;

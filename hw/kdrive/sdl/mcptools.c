@@ -127,6 +127,9 @@ const McpToolDef mcpTools[] = {
       "\"Keyboard layout (XKB name, such as us, de, fr). Default us.\"},"
       "\"headless\":{\"type\":\"boolean\",\"description\":"
       "\"true: no window (default). false: show the screen in a window.\"},"
+      "\"opengl\":{\"type\":\"boolean\",\"description\":"
+      "\"true: OpenGL programs (GLX, indirect rendering) work also when "
+      "headless is true. Default false. Depth 24 or 8.\"},"
       "\"allow_any_client\":{\"type\":\"boolean\",\"description\":"
       "\"Let each X client connect without a key (-ac). "
       "Default: true in listen mode, false with a host.\"}",

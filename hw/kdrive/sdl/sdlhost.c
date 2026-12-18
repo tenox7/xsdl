@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#ifdef __APPLE__
+#include <CoreGraphics/CoreGraphics.h>
+#endif
 /* main() is in sdlinit.c; this only declares SDL_SetMainReady() */
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL_main.h>
@@ -1255,13 +1258,61 @@ sdlHostClipboardSet(const char *utf8)
 /* ---- OpenGL contexts, for the GLX extension (sdlglx.c) ---- */
 
 
+/*
+ * -headless has no video part of SDL. OpenGL needs it, for a window that
+ * does not show. Start it only when the user asked for OpenGL (+iglx):
+ * not each computer can do this.
+ */
+static bool
+glVideoStart(void)
+{
+    if (SDL_WasInit(SDL_INIT_VIDEO))
+        return true;
+    if (!sdlHostOptions.headlessGl)
+        return false;
+#ifdef __APPLE__
+    {
+        /* not in the session of a user at the screen (a login through
+           the network, a daemon): a program can make no window
+           there */
+        CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+
+        if (!session) {
+            sdlHostLog("Xsdl: no OpenGL: this is not the session of a "
+                       "user at the screen\n");
+            return false;
+        }
+        CFRelease(session);
+    }
+    /* no icon in the Dock, and do not come to the front */
+    SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
+#endif
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        char *first = SDL_strdup(SDL_GetError());
+
+        /* a computer with no display (a server): the "offscreen" driver
+           of SDL gives OpenGL with no window system, through EGL */
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+            sdlHostLog("Xsdl: no OpenGL: SDL has no video here: %s\n",
+                       first ? first : SDL_GetError());
+            SDL_free(first);
+            return false;
+        }
+        SDL_free(first);
+    }
+    return true;
+}
+
 bool
 sdlHostGlInit(void)
 {
-    if (!host.inited || sdlHostOptions.headless)
+    if (!host.inited)
         return false;
     if (glWindow)
         return true;
+    if (!glVideoStart())
+        return false;
 
     /* The GLX protocol is OpenGL 1.x and 2.x with the old functions.
        No profile: SDL then makes the context in the old way, which all
