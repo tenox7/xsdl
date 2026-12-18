@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR X11
 
 # The version of Xsdl. The Makefile at the top reads this line.
-xsdl_version = '0.1.0'
+xsdl_version = '0.2.0'
 
 srcs = [
     'sdl.c',
