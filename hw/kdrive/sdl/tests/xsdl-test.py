@@ -403,6 +403,100 @@ def test_overlay(xsdl):
         x.close()
 
 
+def yuv_picture(kind, pitches, offsets, size):
+    """A picture of 16x16 pixels: the left half is white, the right half
+    is red (ITU-R BT.601). kind: the name of the format."""
+    white, red = (235, 128, 128), (81, 90, 240)         # Y, U, V
+    data = bytearray(size)
+    for row in range(16):
+        for col in range(16):
+            luma, blue, red_part = white if col < 8 else red
+            if kind in ('YV12', 'I420'):
+                data[row * pitches[0] + col] = luma
+                first, second = ((red_part, blue) if kind == 'YV12' else
+                                 (blue, red_part))
+                data[offsets[1] + (row // 2) * pitches[1] + col // 2] = first
+                data[offsets[2] + (row // 2) * pitches[2] + col // 2] = second
+            else:
+                at = row * pitches[0] + (col // 2) * 4
+                if kind == 'YUY2':
+                    data[at + (col & 1) * 2] = luma
+                    data[at + 1], data[at + 3] = blue, red_part
+                else:
+                    data[at + 1 + (col & 1) * 2] = luma
+                    data[at], data[at + 2] = blue, red_part
+    return bytes(data)
+
+
+def video_checks(x, wid):
+    """XVideo: put pictures in all formats into a window with 24 bit
+    colour, four times the size, and read the pixels back."""
+    video = x.extension('XVideo')
+    check(video, 'no XVideo')
+    data = x.reply(x.send(video, 1, x.pack('I', wid)))  # QueryAdaptors
+    check(x.unpack('H', data, 8)[0] == 1, 'not one adaptor')
+    port, name_size, ports = x.unpack('IHH', data, 32)
+    check(data[44:44 + name_size] == b'Xsdl video' and ports >= 1,
+          'adaptor %r' % data[44:44 + name_size])
+
+    gc = x.new_id()
+    x.send(55, 0, x.pack('III', gc, wid, 0))
+    place = 0
+    for kind in ('YV12', 'I420', 'YUY2', 'UYVY'):
+        code = struct.unpack('<I', kind.encode())[0]
+        # QueryImageAttributes
+        data = x.reply(x.send(video, 17, x.pack('IIHH', port, code, 16,
+                                                16)))
+        planes, size, width, height = x.unpack('IIHH', data, 8)
+        check((width, height) == (16, 16), '%s: size' % kind)
+        pitches = x.unpack('%dI' % planes, data, 32)
+        offsets = x.unpack('%dI' % planes, data, 32 + 4 * planes)
+        # PutImage: all of the picture, to 64x64 pixels
+        x.send(video, 18, x.pack('IIIIhhHHhhHHHH', port, wid, gc, code,
+                                 0, 0, 16, 16, place, 4, 64, 64, 16, 16) +
+               yuv_picture(kind, pitches, offsets, size))
+        got = x.image(wid, place, 4, 64, 64)
+        left = struct.unpack_from('<I', got, (32 * 64 + 12) * 4)[0]
+        right = struct.unpack_from('<I', got, (32 * 64 + 52) * 4)[0]
+        check(left & 0xf0f0f0 == 0xf0f0f0, '%s: white is %06x' %
+              (kind, left & 0xffffff))
+        check(right & 0xf0e0e0 == 0xf00000, '%s: red is %06x' %
+              (kind, right & 0xffffff))
+        place += 70
+    # a part of the picture (the red half), and a request that is too short
+    x.send(video, 18, x.pack('IIIIhhHHhhHHHH', port, wid, gc, code, 8, 0,
+                             8, 16, 0, 80, 32, 32, 16, 16) +
+           yuv_picture(kind, pitches, offsets, size))
+    got = struct.unpack_from('<I', x.image(wid, 2, 96, 1, 1))[0]
+    check(got & 0xf0e0e0 == 0xf00000, 'part: %06x' % (got & 0xffffff))
+    seq = x.send(video, 18, x.pack('IIIIhhHHhhHHHH', port, wid, gc, code,
+                                   0, 0, 16, 16, 0, 0, 64, 64, 4096, 4096) +
+                 b'\0' * 64)
+    try:
+        x.sync()
+        check(False, 'a short PutImage request gave no error')
+    except RuntimeError as error:
+        check('X error 16 for request %d' % seq in str(error), str(error))
+
+
+def test_video(xsdl):
+    """The XVideo extension draws pictures in YUV formats."""
+    with Server(xsdl, '-geometry', '400x300x24') as server:
+        x = X(server.display)
+        wid = x.new_id()
+        x.send(1, 0, x.pack('IIhhHHHHIIII', wid, x.root, 0, 0, 300, 200, 0,
+                             1, 0, 0x2 | 0x200, 0, 1))
+        x.send(8, 0, x.pack('I', wid))
+        video_checks(x, wid)
+        x.close()
+    # 256 colours: the pictures go to the windows of the second layer
+    with Server(xsdl, '-geometry', '400x300x8') as server:
+        x = X(server.display)
+        wid, _ = deep_window(x, (0, 0, 300, 200), 0, 0)
+        video_checks(x, wid)
+        x.close()
+
+
 def test_depths(xsdl):
     """The other depths start and have the correct root depth."""
     for depth in (1, 15, 16):
@@ -756,8 +850,9 @@ def test_mcp(xsdl):
                 hub.wait()
 
 
-TESTS = [test_depth8, test_depth24, test_overlay, test_depths, test_resize,
-         test_many_clients, test_big_endian, test_clipboard, test_mcp]
+TESTS = [test_depth8, test_depth24, test_overlay, test_video, test_depths,
+         test_resize, test_many_clients, test_big_endian, test_clipboard,
+         test_mcp]
 
 
 def main():

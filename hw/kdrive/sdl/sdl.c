@@ -483,6 +483,10 @@ sdlInitScreen(ScreenPtr pScreen)
         pScreen->blackPixel = 0;
         pScreen->whitePixel = 1;
     }
+#ifdef XV
+    if (!sdlVideoInit(pScreen))
+        return FALSE;
+#endif
     return TRUE;
 }
 

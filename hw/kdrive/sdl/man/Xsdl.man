@@ -240,7 +240,11 @@ has these extensions of the X protocol: BIG-REQUESTS, Composite (not with
 256 colours), DAMAGE, DOUBLE-BUFFER, DPMS, Generic Event Extension, GLX,
 MIT-SCREEN-SAVER, MIT-SHM, Present, RANDR, RECORD, RENDER, SECURITY, SHAPE,
 SYNC, X-Resource, XC-MISC, XFIXES, XINERAMA, XInputExtension, XKEYBOARD,
-XTEST and XVideo (without adaptors).
+XTEST and XVideo.
+XVideo has one adaptor for pictures in the formats YV12, I420, YUY2 and
+UYVY. It gives the pictures the size of the window. The window must have
+15, 16 or 24 bit colour (on a screen with 256 colours: a window of the
+second layer).
 There is no monitor to switch off: DPMS makes the window black.
 .SH ENVIRONMENT
 .TP 8

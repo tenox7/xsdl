@@ -100,4 +100,7 @@ void sdlMcpFini(void);
 
 Bool sdlCursorInit(ScreenPtr pScreen);
 
+/** The adaptor of the XVideo extension (sdlvideo.c). */
+Bool sdlVideoInit(ScreenPtr pScreen);
+
 #endif /* XSDL_SDL_H */

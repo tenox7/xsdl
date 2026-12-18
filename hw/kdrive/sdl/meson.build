@@ -60,6 +60,12 @@ else
     srcs += 'mcpstub.c'
 endif
 
+# The XVideo extension: pictures in YUV formats, with a new size (option
+# -Dxv=false: none).
+if build_xv
+    srcs += 'sdlvideo.c'
+endif
+
 # GLX: OpenGL from remote programs, drawn by the graphics card of this
 # computer through SDL (option -Dglx=true). Not for Windows at this time.
 if build_glx and host_machine.system() != 'windows'
