@@ -57,7 +57,43 @@ THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #define	POST_ERROR_MSG2 "\"End of messages from xkbcomp\""
 
 #if defined(WIN32)
+#include <X11/Xwindows.h>
+
 #define PATHSEPARATOR "\\"
+
+/*
+ * Run a command and wait for it. system() cannot be used: it starts the
+ * command interpreter, which removes the first and the last quote of a
+ * command line that starts with a quote, and it opens a console window.
+ */
+static int
+Win32RunCommand(const char *cmdline)
+{
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    DWORD exitCode = (DWORD) -1;
+    char *cmd = strdup(cmdline);
+
+    if (!cmd)
+        return -1;
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    ZeroMemory(&pi, sizeof(pi));
+
+    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                        NULL, NULL, &si, &pi)) {
+        LogMessage(X_ERROR, "XKB: cannot start '%s': error %lu\n", cmdline,
+                   (unsigned long) GetLastError());
+        free(cmd);
+        return -1;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    free(cmd);
+    return (int) exitCode;
+}
 #else
 #define PATHSEPARATOR "/"
 #endif
@@ -189,7 +225,7 @@ RunXkbComp(xkbcomp_buffer_callback callback, void *userdata)
 #ifndef WIN32
         if (Pclose(out) == 0)
 #else
-        if (fclose(out) == 0 && system(buf) >= 0)
+        if (fclose(out) == 0 && Win32RunCommand(buf) >= 0)
 #endif
         {
             if (xkbDebugFlags)
