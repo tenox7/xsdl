@@ -10,6 +10,12 @@ option('xsixel', type: 'boolean', value: false,
        description: 'Build the SIXEL terminal X server')
 option('xfake', type: 'boolean', value: false,
        description: 'Enable the kdrive fake X server')
+option('xsdl', type: 'boolean', value: false,
+       description: 'Enable the kdrive SDL X server')
+option('xsdl_dialog', type: 'boolean', value: true,
+       description: 'Xsdl: the connection dialog')
+option('xsdl_mcp', type: 'boolean', value: true,
+       description: 'Xsdl: the MCP server for AI agents (not for Windows)')
 option('xfbdev', type: 'boolean', value: false,
        description: 'Enable the kdrive framebuffer device X server')
 option('xmodesetting', type: 'boolean', value: false,
