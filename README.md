@@ -3,7 +3,7 @@
 Xsdl is an X server in a window, for macOS, Linux and Windows.
 It shows the login screen or the programs of a remote UNIX computer.
 
-![Xsdl with X programs](hw/kdrive/sdl/doc/session.png)
+![An OpenGL program of HP-UX in Xsdl. The graphics card of the Mac draws it](hw/kdrive/sdl/doc/hpux-opengl.png)
 ![The connection dialog](hw/kdrive/sdl/doc/dialog.png)
 
 This repository is the [XLibre](https://github.com/X11Libre/xserver) X server with Xsdl added.
