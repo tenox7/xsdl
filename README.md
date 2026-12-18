@@ -18,6 +18,7 @@ The source of Xsdl is in [hw/kdrive/sdl](hw/kdrive/sdl). It draws with [SDL3](ht
 | Sharp pixels | One X pixel is one pixel of the window. `-zoom N` makes it N pixels |
 | Old computers | Big-endian programs. Fonts from the font server of the remote computer |
 | OpenGL | GLX of remote programs, drawn by the local graphics card. Also on 8 bit screens. Not on Windows |
+| Extensions | 24 X extensions: RENDER, SHAPE, XKB, RANDR, XVideo, DPMS and more. The list is in the manual page |
 | Copy and paste | Text between the X programs and your computer |
 | Dialog | Start Xsdl with no arguments and fill in the computer name |
 | MCP server | An AI agent uses the X screen: pictures, text, keys, mouse. Not on Windows |
