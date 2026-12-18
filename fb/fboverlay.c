@@ -87,7 +87,12 @@ fbOverlayCloseScreen(ScreenPtr pScreen)
         dixDestroyPixmap(pScrPriv->layer[i].u.run.pixmap, 0);
         RegionUninit(&pScrPriv->layer[i].u.run.region);
     }
-    return TRUE;
+    /* the screen pixmap was the pixmap of layer 0 */
+    pScreen->devPrivate = NULL;
+    dixSetPrivate(&pScreen->devPrivates, fbOverlayScreenPrivateKey, NULL);
+    free(pScrPriv);
+    /* the visuals, the depths and the glyph cache */
+    return fbCloseScreen(pScreen);
 }
 
 /*
@@ -245,6 +250,19 @@ fbOverlayWindowExposures(WindowPtr pWin, RegionPtr prgn)
     miWindowExposures(pWin, prgn);
 }
 
+/*
+ * The border of a window is painted without WindowExposures: it is
+ * in the layer of the window too
+ */
+static void
+fbOverlayPaintWindow(WindowPtr pWin, RegionPtr prgn, int what)
+{
+    if (what == PW_BORDER)
+        fbOverlayUpdateLayerRegion(pWin->drawable.pScreen,
+                                   fbOverlayWindowLayer(pWin), prgn);
+    miPaintWindow(pWin, prgn, what);
+}
+
 Bool
 fbOverlayFinishScreenInit(ScreenPtr pScreen,
                           void *pbits1,
@@ -310,6 +328,7 @@ fbOverlayFinishScreenInit(ScreenPtr pScreen,
     pScreen->CreateScreenResources = fbOverlayCreateScreenResources;
     pScreen->CreateWindow = fbOverlayCreateWindow;
     pScreen->WindowExposures = fbOverlayWindowExposures;
+    pScreen->PaintWindow = fbOverlayPaintWindow;
     pScreen->CopyWindow = fbOverlayCopyWindow;
 
     return TRUE;
