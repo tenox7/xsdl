@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Xsdl</string>
+    <key>CFBundleDisplayName</key>
+    <string>Xsdl</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.github.tenox7.xsdl</string>
+    <!-- bundle.sh sets the versions and the minimum system version -->
+    <key>CFBundleVersion</key>
+    <string>0.0.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.0.0</string>
+    <key>CFBundleExecutable</key>
+    <string>Xsdl</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Xsdl shows the screen of computers on your network: it finds them (XDMCP) and their programs connect to it.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Xsdl: Antoni Sawicki. X server: the XLibre and X.Org authors. MIT license.</string>
+</dict>
+</plist>
