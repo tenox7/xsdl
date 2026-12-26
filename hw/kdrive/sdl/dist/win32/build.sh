@@ -6,11 +6,13 @@ set -e
 
 ARCH=$1
 HOST=$ARCH-w64-mingw32
+SYSROOT=${SYSROOT:-/usr/$HOST}
 VERSION=$(sed -n "s/^xsdl_version = '\(.*\)'/\1/p" \
     /src/hw/kdrive/sdl/meson.build)
 case $ARCH in
 x86_64) family=x86_64; name=Xsdl-$VERSION-win64 ;;
 i686)   family=x86;    name=Xsdl-$VERSION-win32 ;;
+aarch64) family=aarch64; name=Xsdl-$VERSION-winarm64 ;;
 *)      echo "unknown architecture $ARCH"; exit 1 ;;
 esac
 
@@ -27,8 +29,8 @@ windres = '$HOST-windres'
 c_link_args = ['-static']
 
 [properties]
-root = '/usr/$HOST'
-sys_root = '/usr/$HOST'
+root = '$SYSROOT'
+sys_root = '$SYSROOT'
 
 [host_machine]
 system = 'windows'
@@ -53,7 +55,7 @@ dest=/out/$name
 rm -rf "$dest" "/out/$name.zip"
 mkdir -p "$dest/fonts"
 cp /build/hw/kdrive/sdl/Xsdl.exe "$dest/"
-cp /usr/$HOST/bin/xkbcomp.exe "$dest/"
+cp $SYSROOT/bin/xkbcomp.exe "$dest/"
 cp /src/README.md /src/COPYING "$dest/"
 $HOST-strip "$dest/Xsdl.exe" "$dest/xkbcomp.exe"
 # data with no machine code: keyboard maps and the basic fonts

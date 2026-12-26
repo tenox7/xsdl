@@ -10,7 +10,7 @@
 #   make app        macOS: make the application (Xsdl.app)
 #   make dmg        macOS: make the disk image with the application
 #   make linux      make a Linux package with Docker (ARCH=amd64 or arm64)
-#   make windows    make a Windows package with Docker
+#   make windows    make the Windows packages with Docker (x86 and ARM64)
 #   make release    make all the packages and their checksums
 #   make clean      remove the build for this computer
 #   make distclean  remove all builds and packages
@@ -195,12 +195,14 @@ linux:
 
 windows:
 	sh $(SDLDIR)/dist/build-win32.sh i686 $(abspath $(DIST))
+	sh $(SDLDIR)/dist/build-win32.sh aarch64 $(abspath $(DIST))
 
 # macOS: the disk image. Other systems: the package of the program.
 release: $(if $(filter macos,$(OS)),dmg,dist)
 	sh $(SDLDIR)/dist/build-linux.sh amd64 $(abspath $(DIST))
 	sh $(SDLDIR)/dist/build-linux.sh arm64 $(abspath $(DIST))
 	sh $(SDLDIR)/dist/build-win32.sh i686 $(abspath $(DIST))
+	sh $(SDLDIR)/dist/build-win32.sh aarch64 $(abspath $(DIST))
 	cd $(DIST) && shasum -a 256 Xsdl-$(VERSION)-*.* > SHA256SUMS
 	@cat $(DIST)/SHA256SUMS
 

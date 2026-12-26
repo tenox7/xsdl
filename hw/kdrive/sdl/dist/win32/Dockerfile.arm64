@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT OR X11
+#
+# Xsdl - image for the Windows on ARM cross build (llvm-mingw).
+# MinGW-w64 of Debian has no compiler for ARM64: llvm-mingw has one.
+FROM mstorsjo/llvm-mingw:20261215
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV SYSROOT=/opt/llvm-mingw/aarch64-w64-mingw32
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        autoconf automake autopoint bison ca-certificates curl flex gettext \
+        libtool meson ninja-build pkg-config python3 xz-utils \
+        python3-xcbgen xcb-proto xfonts-utils xtrans-dev xutils-dev zip \
+        xfonts-base xkb-data \
+    && rm -rf /var/lib/apt/lists/*
+
+# build context: the directory above (docker build -f win32/Dockerfile.arm64 .)
+COPY libxfont2-fc.sh /libxfont2-fc.sh
+COPY win32/prereqs.sh /prereqs.sh
+RUN /prereqs.sh aarch64-w64-mingw32 libs
+RUN /prereqs.sh aarch64-w64-mingw32 xkbcomp
+RUN /prereqs.sh aarch64-w64-mingw32 sdl
