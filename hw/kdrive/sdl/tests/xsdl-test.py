@@ -10,6 +10,9 @@ Each test starts Xsdl with -headless (the clipboard test: with the "dummy"
 video driver of SDL) and speaks the X protocol (or the MCP protocol) to
 it. Exit status: 0 = all tests passed, 1 = a test failed, 77 = the tests
 cannot run here (meson shows this as "skipped").
+
+On Windows the tests connect with TCP (127.0.0.1) to the displays from
+XSDL_TEST_DISPLAY (default 20) up.
 """
 import base64
 import json
@@ -25,6 +28,9 @@ import time
 import zlib
 
 TIMEOUT = 30
+WINDOWS = sys.platform == 'win32'
+# Windows: the display of the next server (there is no -displayfd)
+next_display = [int(os.environ.get('XSDL_TEST_DISPLAY', '20'))]
 
 
 class Skip(Exception):
@@ -40,12 +46,15 @@ class Server:
     """
 
     def __init__(self, xsdl, *args, headless=True):
-        rfd, wfd = os.pipe()
         self.log = tempfile.TemporaryFile()
         env = dict(os.environ)
         if not headless:
             env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy',
                        SDL_VIDEO_DRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
+        if WINDOWS:
+            self.start_tcp(xsdl, args, headless, env)
+            return
+        rfd, wfd = os.pipe()
         self.proc = subprocess.Popen(
             [xsdl, *(['-headless'] if headless else []), '-ac', '-nolisten',
              'tcp', '-displayfd', str(wfd), *args],
@@ -65,14 +74,40 @@ class Server:
             data += part
         os.close(rfd)
         if not data.strip():
-            text = self.output()
-            self.stop()
-            if 'xkbcomp' in text or 'XKB' in text:
-                raise Skip('the X server cannot make a keymap (xkbcomp)')
-            if not headless and 'SDL_Init' in text:
-                raise Skip('SDL has no "dummy" video driver here')
-            raise RuntimeError('Xsdl did not start:\n' + text)
+            self.not_started(headless)
         self.display = int(data)
+
+    def start_tcp(self, xsdl, args, headless, env):
+        """Windows: start the server on a free display number and wait
+        until its TCP port answers."""
+        while True:
+            display = next_display[0]
+            next_display[0] += 1
+            with socket.socket() as probe:
+                if probe.connect_ex(('127.0.0.1', 6000 + display)) != 0:
+                    break
+        self.proc = subprocess.Popen(
+            [xsdl, *(['-headless'] if headless else []), '-ac', '-listen',
+             'tcp', ':%d' % display, *args],
+            stdin=subprocess.DEVNULL, stdout=self.log, stderr=self.log,
+            env=env)
+        end = time.time() + TIMEOUT
+        while time.time() < end and self.proc.poll() is None:
+            with socket.socket() as probe:
+                if probe.connect_ex(('127.0.0.1', 6000 + display)) == 0:
+                    self.display = display
+                    return
+            time.sleep(0.2)
+        self.not_started(headless)
+
+    def not_started(self, headless):
+        text = self.output()
+        self.stop()
+        if 'xkbcomp' in text or 'XKB' in text:
+            raise Skip('the X server cannot make a keymap (xkbcomp)')
+        if not headless and 'SDL_Init' in text:
+            raise Skip('SDL has no "dummy" video driver here')
+        raise RuntimeError('Xsdl did not start:\n' + text)
 
     def output(self):
         self.log.seek(0)
@@ -112,9 +147,14 @@ class X:
     def __init__(self, display, order='<', timeout=TIMEOUT):
         self.order = order
         self.events = []
-        self.sock = socket.socket(socket.AF_UNIX)
-        self.sock.settimeout(timeout)
-        self.sock.connect('/tmp/.X11-unix/X%d' % display)
+        if WINDOWS:
+            self.sock = socket.socket()
+            self.sock.settimeout(timeout)
+            self.sock.connect(('127.0.0.1', 6000 + display))
+        else:
+            self.sock = socket.socket(socket.AF_UNIX)
+            self.sock.settimeout(timeout)
+            self.sock.connect('/tmp/.X11-unix/X%d' % display)
         self.seq = 0
         self.sock.sendall(self.pack('BxHHHHxx', 0x6c if order == '<' else
                                     0x42, 11, 0, 0, 0))
@@ -321,9 +361,13 @@ def test_depth24(xsdl):
         # xdm removes all children of the root window before the login
         # and cannot remove a window that the server made
         check(x.children(x.root) == 0, 'the root window has children')
-        for name in ('RANDR', 'RENDER', 'XFIXES', 'DAMAGE', 'Composite',
-                     'XInputExtension', 'XKEYBOARD', 'SHAPE', 'SYNC',
-                     'XTEST', 'BIG-REQUESTS', 'MIT-SHM', 'DOUBLE-BUFFER'):
+        names = ['RANDR', 'RENDER', 'XFIXES', 'DAMAGE', 'Composite',
+                 'XInputExtension', 'XKEYBOARD', 'SHAPE', 'SYNC', 'XTEST',
+                 'BIG-REQUESTS', 'DOUBLE-BUFFER']
+        if not WINDOWS:
+            # Windows has no shared memory of System V
+            names.append('MIT-SHM')
+        for name in names:
             check(x.extension(name), 'no extension ' + name)
         x.fill(x.root, 0x123456, 0, 0, 4, 4)
         got = x.image(x.root, 0, 0, 4, 4)
@@ -633,7 +677,8 @@ def test_many_clients(xsdl):
         x.close()
         check(server.proc.poll() is None, 'the server stopped')
         code = server.stop()
-        check(code == 0, 'exit status %r at stop' % code)
+        # Windows has no SIGTERM: the stop kills the server (status 1)
+        check(code == 0 or WINDOWS, 'exit status %r at stop' % code)
 
 
 def test_big_endian(xsdl):
