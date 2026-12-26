@@ -127,7 +127,7 @@ void PixmapUnshareSecondaryPixmap(PixmapPtr secondary_pixmap)
 {
      int ihandle = -1;
      ScreenPtr pScreen = secondary_pixmap->drawable.pScreen;
-     pScreen->SetSharedPixmapBacking(secondary_pixmap, ((void *)(long)ihandle));
+     pScreen->SetSharedPixmapBacking(secondary_pixmap, ((void *)(intptr_t)ihandle));
 }
 
 PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)

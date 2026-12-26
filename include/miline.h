@@ -104,7 +104,7 @@ extern _X_EXPORT void miSetZeroLineBias(ScreenPtr /* pScreen */ ,
      if ((y) > (ymax)) (outcode) |= OUT_BELOW;\
 }
 
-#define miGetZeroLineBias(_pScreen) ((unsigned long) (unsigned long*)\
+#define miGetZeroLineBias(_pScreen) ((unsigned long) (uintptr_t) (void *)\
     dixLookupPrivate(&(_pScreen)->devPrivates, miZeroLineScreenKey))
 
 #define CalcLineDeltas(_x1,_y1,_x2,_y2,_adx,_ady,_sx,_sy,_SX,_SY,_octant) \

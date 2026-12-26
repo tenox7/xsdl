@@ -306,7 +306,7 @@ miSetZeroLineBias(ScreenPtr pScreen, unsigned int bias)
         return;
 
     dixSetPrivate(&pScreen->devPrivates, miZeroLineScreenKey,
-                  (unsigned long *) (unsigned long) bias);
+                  (void *) (uintptr_t) bias);
 }
 
 void miScreenClose(ScreenPtr pScreen)

@@ -821,8 +821,8 @@ AddResource(XID id, RESTYPE type, void *value)
     client = dixClientIdForXID(id);
     rrec = &clientTable[client];
     if (!rrec->buckets) {
-        ErrorF("[dix] AddResource(%lx, %x, %lx), client=%d \n",
-               (unsigned long) id, type, (unsigned long) value, client);
+        ErrorF("[dix] AddResource(%lx, %x, %p), client=%d \n",
+               (unsigned long) id, type, value, client);
         FatalError("client not in use\n");
     }
     if ((rrec->elements >= 4 * rrec->buckets) && (rrec->hashsize < MAXHASHSIZE))
