@@ -28,7 +28,8 @@ The source of Xsdl is in [hw/kdrive/sdl](hw/kdrive/sdl). It draws with [SDL3](ht
 | System | Package |
 |---|---|
 | macOS 26 or later, Apple silicon | `Xsdl-*-macos-arm64.dmg`. Move Xsdl to Applications |
-| Windows, 32 and 64 bit | `Xsdl-*-win32.zip`. No installation |
+| Windows on x86, 32 and 64 bit | `Xsdl-*-win32.zip`. No installation |
+| Windows on ARM (ARM64) | `Xsdl-*-winarm64.zip`. No installation |
 | Linux, x86_64 and arm64 | `Xsdl-*-linux-*.tar.gz`, for Debian 13. Other systems: build it |
 
 ## Quick start
